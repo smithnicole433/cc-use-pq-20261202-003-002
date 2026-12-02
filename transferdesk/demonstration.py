@@ -36,6 +36,7 @@ def roster(now):
         ("carrier-driver", "demo-carrier", "driver"),
         ("carrier-escort", "demo-carrier", "escort"),
         ("home-receiver", "demo-home", "receiver"),
+        ("home-reliever", "demo-home", "receiver"),
     ]
     return {
         "employers": [
@@ -105,17 +106,32 @@ def play(gateway, client, now):
     involvement["plan"] = refresh["plan"]
     client["carrier-driver"].execute("acknowledge", "rejoin-driver", involvement)
     ready_again = client["carrier-escort"].execute("acknowledge", "rejoin-escort", involvement)
-    arrive = {**begin, "version": ready_again["version"], "ceremony": "bedside-arrival", "kind": "arrival"}
+    change = {"trip": "demo-trip", "change": "change-reliever", "candidate": "home-reliever"}
+    proposal = client["home-receiver"].execute("propose-receiver-change", "propose-reliever", change)
+    client["ward-planner"].execute("confirm-receiver-change", "confirm-reliever", change)
+    invitation = client["home-reliever"].execute("view-receiver-change", "review-invitation",
+                                                 {"change": "change-reliever"})
+    ensure(invitation["destination"] == "demo-home" and invitation["state"] == "confirmed"
+           and invitation["expires_at"] == proposal["expires_at"], "候选接收人无法核对改约邀请")
+    accepted = client["home-reliever"].execute("accept-receiver-change", "accept-reliever", change)
+    try:
+        client["home-receiver"].execute("view-trip", "retired-lookup", {"trip": "demo-trip"})
+    except Fault as exc:
+        ensure(exc.code == "not_found", "改约生效后原接收人仍能查阅行程")
+    else:
+        raise RuntimeError("改约生效后原接收人仍保有行程查阅")
+    arrive = {**begin, "version": accepted["version"], "ceremony": "bedside-arrival", "kind": "arrival"}
     client["carrier-escort"].execute("open-custody", "start-arrival", arrive)
-    arrival = client["home-receiver"].execute("confirm-custody", "receive-arrival", {
+    arrival = client["home-reliever"].execute("confirm-custody", "receive-arrival", {
         "ceremony": "bedside-arrival", "patient_alias": "samplea097",
     })
-    view = client["home-receiver"].execute("view-trip", "lookup-at-home", {"trip": "demo-trip"})
+    view = client["home-reliever"].execute("view-trip", "lookup-at-home", {"trip": "demo-trip"})
     proof = gateway.inspect()
     ensure(proof["ok"] and view["stage"] == "delivered" and view["custody_org"] == "demo-home",
            "到达阶段或离线核验有误")
-    return {"final": view, "pickup": pickup, "arrival": arrival,
-            "interruption": {"holder": held["custody_org"], "reason": held["hold_reason"]}, "audit": proof}
+    return {"final": view, "pickup": pickup, "arrival": arrival, "receiver_change": accepted,
+            "interruption": {"holder": held["custody_org"], "reason": held["hold_reason"]},
+            "audit": proof}
 
 
 def run():

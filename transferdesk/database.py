@@ -6,7 +6,7 @@ import sqlite3
 
 from .contract import Fault
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE employers(
     code TEXT PRIMARY KEY,
@@ -143,6 +143,21 @@ CREATE TABLE ceremonies(
     reason TEXT
 );
 CREATE UNIQUE INDEX ceremony_one_open ON ceremonies(trip) WHERE state='open';
+CREATE TABLE receiver_changes(
+    code TEXT PRIMARY KEY,
+    trip TEXT NOT NULL REFERENCES trips(code),
+    proposer TEXT NOT NULL REFERENCES workers(code),
+    candidate TEXT NOT NULL REFERENCES workers(code),
+    planner TEXT REFERENCES workers(code),
+    state TEXT NOT NULL CHECK(state IN ('proposed','confirmed','accepted','withdrawn','expired')),
+    proposed_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    confirmed_at INTEGER,
+    decided_at INTEGER
+);
+CREATE UNIQUE INDEX receiver_change_one_open ON receiver_changes(trip) WHERE state IN ('proposed','confirmed');
+CREATE INDEX receiver_change_proposer_idx ON receiver_changes(proposer,code);
+CREATE INDEX receiver_change_candidate_idx ON receiver_changes(candidate,code);
 CREATE TABLE custody_receipts(
     seq INTEGER PRIMARY KEY,
     ceremony TEXT NOT NULL UNIQUE REFERENCES ceremonies(code),
@@ -201,6 +216,37 @@ CREATE TABLE actions(
 );
 """
 
+MIGRATIONS = {
+    1: """
+CREATE TABLE receiver_changes(
+    code TEXT PRIMARY KEY,
+    trip TEXT NOT NULL REFERENCES trips(code),
+    proposer TEXT NOT NULL REFERENCES workers(code),
+    candidate TEXT NOT NULL REFERENCES workers(code),
+    planner TEXT REFERENCES workers(code),
+    state TEXT NOT NULL CHECK(state IN ('proposed','confirmed','accepted','withdrawn','expired')),
+    proposed_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    confirmed_at INTEGER,
+    decided_at INTEGER
+);
+CREATE UNIQUE INDEX receiver_change_one_open ON receiver_changes(trip) WHERE state IN ('proposed','confirmed');
+CREATE INDEX receiver_change_proposer_idx ON receiver_changes(proposer,code);
+CREATE INDEX receiver_change_candidate_idx ON receiver_changes(candidate,code);
+""",
+}
+
+
+def apply_script(cx, script):
+    statement = ""
+    for line in script.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            cx.execute(statement)
+            statement = ""
+    if statement.strip():
+        raise RuntimeError("数据库结构有未结束的语句")
+
 
 class Database:
     """公开操作按事务确定真实的资格和交接顺序。"""
@@ -225,18 +271,14 @@ class Database:
             cx.execute("PRAGMA journal_mode = WAL")
             cx.execute("BEGIN IMMEDIATE")
             version = cx.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, SCHEMA_VERSION):
-                raise RuntimeError("无法打开未知数据库版本")
             if version == 0:
-                statement = ""
-                for line in SCHEMA.splitlines(keepends=True):
-                    statement += line
-                    if sqlite3.complete_statement(statement):
-                        cx.execute(statement)
-                        statement = ""
-                if statement.strip():
-                    raise RuntimeError("数据库结构有未结束的语句")
-                cx.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                apply_script(cx, SCHEMA)
+            elif version in MIGRATIONS:
+                for step in range(version, SCHEMA_VERSION):
+                    apply_script(cx, MIGRATIONS[step])
+            elif version != SCHEMA_VERSION:
+                raise RuntimeError("无法打开未知数据库版本")
+            cx.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             cx.commit()
         finally:
             cx.close()

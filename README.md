@@ -15,7 +15,7 @@ python3 -m transferdesk create-master
 python3 -m transferdesk serve
 ```
 
-演示启动回环服务，登记合成机构、人员与车辆，完成起运签认、在途资格暂停及复核，再在指定照护点确认到达。临时目录随演示结束清理。日常实例默认定位本机回环端口 8061。`--db` 和 `--master` 可为不同实例选择独立路径。服务信任本机管理员、系统时钟与文件权限，设备凭据只交付登记的设备持有人。
+演示启动回环服务，登记合成机构、人员与车辆，完成起运签认、在途资格暂停及复核，再在指定照护点确认到达。临时目录随演示结束清理。日常实例默认定位本机回环端口 8061。`--db` 和 `--master` 可为不同实例选择独立路径。服务信任本机管理员、系统时钟与文件权限，设备凭据只交付登记的设备持有人。数据库结构版本为 2，既有版本 1 的实例重新运行 `initialize` 即可就地迁移，业务数据保留。
 
 登记员使用 `import-roster` 导入权限为 `0600` 的 UTF-8 JSON。顶层是对象，可含下列表中的数组。每个数组最多 100 项，按名册依赖顺序处理，一项失败则整批回滚。
 
@@ -55,12 +55,21 @@ python3 -m transferdesk serve
 | `open-custody` | `trip`、`version`、新 `ceremony`、`kind` 和 `patient_alias` |
 | `confirm-custody` | 指定经办人提交 `ceremony` 和同一 `patient_alias` |
 | `abort-custody` | 发起人员使用 `ceremony` 取消自己未完成的签认 |
+| `propose-receiver-change` | 在途行程的当前接收人用 `trip`、`change`、`candidate` 提出接收改约 |
+| `confirm-receiver-change` | 出发机构预约人用 `trip`、`change`、`candidate` 确认同一改约 |
+| `accept-receiver-change` | 候选接收人用 `trip`、`change`、`candidate` 接受，改约随即生效 |
+| `withdraw-receiver-change` | 发起人用 `change` 在生效前撤回改约 |
 | `review-trip` | 调度员或预约人用 `trip`、`version` 复核预约风险或在途资格 |
 | `view-trip`、`list-trips` | 按 `trip` 查阅，或用可选的 `after`、`limit`、`stage` 查询 |
 | `list-receipts` | `trip` 必填，可按回执序号 `after` 和 `limit` 查询 |
 | `pending-stamps`、`view-audit` | 可选 `after` 和 `limit`，审计记录限定本方机构 |
+| `view-receiver-change`、`list-receiver-changes` | 按 `change` 查阅改约，或用可选的 `trip`、`after`、`limit` 查询 |
 
 交接种类包括起运 `pickup` 和到达 `arrival`。病区只能把起运签认发给现任随车照护员。到达签认由现任随车照护员发给预先指定的接收人。两个阶段都要核对患者代号；系统仅在最相关环节向有权交接的人显示代号。签认发起后仍要在接收时重新核验原发起人的设备与资格。接收一经确认，责任、版本、回执和事件统一提交。
+
+## 在途接收改约
+
+车辆出发后（`in_care`），当前指定接收人可以本人设备提出接收改约，由出发机构预约人确认、同一目的机构的候选接收人接受后生效。三方操作必须针对同一行程与同一候选，每条行程同一时间至多一项进行中的改约。生效前原接收人保留全部办理权限；候选接收人只能查阅改约邀请中的目的机构与确认期限，看不到患者代号。发起人可在生效前撤回；改约超过确认期限或候选接收人资格不符时，原接收人权限不受影响。改约生效时，已发出的到达签认作废而不转交他人，随车照护员须按新接收关系重新发出到达签认；原接收人此后无法查询该行程的当前代号或待签认事项。行程交付后不再接受改约，已冻结的到达回执保持原接收人，原人按原操作编号重试仍取得同一份回执。改约不改变乘务派遣与在途责任，也不影响其他行程的接收关系。
 
 ## 暂缓与对账
 

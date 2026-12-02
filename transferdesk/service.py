@@ -7,7 +7,7 @@ import time
 from .contract import Fault, clash, fingerprint, identifier, integer, obj, reject, unauthenticated
 from .credentials import proof, registry, report
 from .evidence import integrity, views
-from .transfers import custody, dispatch, orders, oversight
+from .transfers import custody, dispatch, orders, oversight, rebooking
 
 
 @dataclass(frozen=True)
@@ -27,11 +27,17 @@ COMMANDS = {
     "open-custody": Command(custody.start),
     "confirm-custody": Command(custody.finish),
     "abort-custody": Command(custody.abort),
+    "propose-receiver-change": Command(rebooking.propose),
+    "confirm-receiver-change": Command(rebooking.confirm),
+    "accept-receiver-change": Command(rebooking.accept),
+    "withdraw-receiver-change": Command(rebooking.withdraw),
     "review-trip": Command(oversight.inspect_trip),
     "view-trip": Command(views.inspect_trip, write=False),
     "list-trips": Command(views.list_trips, write=False),
     "list-receipts": Command(views.list_receipts, write=False),
     "pending-stamps": Command(views.pending, write=False),
+    "view-receiver-change": Command(rebooking.view, write=False),
+    "list-receiver-changes": Command(rebooking.listing, write=False),
     "view-audit": Command(views.view_audit, write=False),
 }
 
